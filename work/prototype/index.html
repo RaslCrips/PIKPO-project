@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Опорные точки — интерактивный прототип</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="logo"></span>
+    <div>
+      <strong>Опорные точки</strong>
+      <span class="sub">прототип интерфейса · LR1</span>
+    </div>
+  </div>
+
+  <div class="actions">
+    <label class="btn" title="Загрузить папку с фотографиями">
+      <input type="file" id="file-input" webkitdirectory directory multiple hidden>
+      Загрузить фотографии
+    </label>
+    <label class="btn" title="Загрузить отдельные файлы">
+      <input type="file" id="file-input-single" accept="image/*" multiple hidden>
+      Файлы
+    </label>
+    <button class="btn" id="btn-demo">Демо-объект</button>
+    <button class="btn primary" id="btn-compile">Компиляция</button>
+    <button class="btn" id="btn-scene">3D сцена</button>
+    <button class="btn" id="btn-export">Экспорт</button>
+  </div>
+
+  <div class="status" id="status">Проект пуст — загрузите фотографии или демо-объект</div>
+</header>
+
+<div class="progress" id="progress"><i></i></div>
+
+<main class="layout">
+
+  <!-- ============ PHOTOS ============ -->
+  <aside class="panel photos">
+    <div class="panel-head">
+      <h2>Снимки</h2>
+      <span class="count" id="photos-count">0</span>
+    </div>
+    <div class="panel-sub" id="photos-summary">—</div>
+    <div class="scroll" id="photo-list"></div>
+    <div class="drop-hint" id="drop-hint">Перетащите снимки сюда</div>
+  </aside>
+
+  <!-- ============ VIEWER ============ -->
+  <section class="viewer">
+    <div class="viewer-bar">
+      <div class="tools">
+        <button class="tool active" data-tool="new" title="Новая точка (1)">
+          <span class="dot-new"></span>Новая точка
+        </button>
+        <button class="tool" data-tool="link" title="Добавить наблюдение (2)">
+          <span class="dot-link"></span>Наблюдение
+        </button>
+        <button class="tool" data-tool="delete" title="Удалить точку (3)">
+          <span class="dot-del"></span>Удалить
+        </button>
+        <span class="sep"></span>
+        <button class="tool" id="btn-zoom-out" title="Уменьшить">−</button>
+        <span class="zoom" id="zoom-label">100%</span>
+        <button class="tool" id="btn-zoom-in" title="Увеличить">+</button>
+        <button class="tool" id="btn-fit" title="Вписать (0)">Вписать</button>
+      </div>
+      <div class="nav">
+        <button class="tool" id="btn-prev" title="Предыдущий снимок (←)">←</button>
+        <span class="photo-name" id="photo-name">снимок не выбран</span>
+        <button class="tool" id="btn-next" title="Следующий снимок (→)">→</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap" id="canvas-wrap">
+      <canvas id="viewer"></canvas>
+      <div class="empty" id="viewer-empty">
+        <p>Нет открытого снимка</p>
+        <span>Загрузите фотографии, демо-объект или перетащите файлы в окно</span>
+      </div>
+      <div class="link-banner" id="link-banner" hidden>
+        <span id="link-banner-text"></span>
+        <button class="tool" id="btn-cancel-link">Отмена</button>
+      </div>
+    </div>
+
+    <div class="viewer-foot">
+      <span id="cursor-pos">—</span>
+      <span class="hint">Клик — поставить точку · перетаскивание — панорама · колесо — зум · Delete — удалить выбранное</span>
+    </div>
+  </section>
+
+  <!-- ============ SIDE ============ -->
+  <aside class="panel side">
+    <div class="tabs">
+      <button class="tab active" data-tab="points">Точки</button>
+      <button class="tab" data-tab="diag">Диагностика</button>
+      <button class="tab" data-tab="log">Журнал</button>
+    </div>
+
+    <div class="tab-body active" data-body="points">
+      <div class="panel-sub">Точка = одна деталь объекта. Номер связывает отметки на разных снимках.</div>
+      <div class="picker">
+        <label>Точка для режима «Наблюдение»</label>
+        <select id="point-select"><option value="">— выберите точку —</option></select>
+      </div>
+      <div class="scroll" id="point-list"></div>
+    </div>
+
+    <div class="tab-body" data-body="diag">
+      <div class="scroll" id="diag-list"></div>
+    </div>
+
+    <div class="tab-body" data-body="log">
+      <div class="scroll" id="log-list"></div>
+    </div>
+  </aside>
+</main>
+
+<!-- ============ 3D SCENE ============ -->
+<div class="overlay" id="scene-overlay" hidden>
+  <div class="overlay-panel wide">
+    <div class="overlay-head">
+      <h2>3D сцена</h2>
+      <div class="overlay-tools">
+        <label class="chk"><input type="checkbox" id="scene-rays" checked> лучи камер</label>
+        <label class="chk"><input type="checkbox" id="scene-labels" checked> подписи</label>
+        <label class="chk"><input type="checkbox" id="scene-grid" checked> пол и сетка</label>
+        <button class="btn" id="btn-rotate">Авто-поворот</button>
+        <button class="tool" id="btn-scene-reset">Сброс</button>
+        <button class="tool" id="btn-scene-close">Закрыть</button>
+      </div>
+    </div>
+    <div class="scene-body">
+      <canvas id="scene"></canvas>
+      <div class="scene-side">
+        <div class="mock-note">
+          <strong>Позы камер в прототипе имитируются.</strong>
+          У реального проекта здесь решается PnP + триангуляция. В демо-режиме камеры
+          подставляются из истинных ракурсов генератора, поэтому сцена согласована
+          с фотографиями.
+        </div>
+        <div class="panel-sub">Ракурсы</div>
+        <div class="scroll" id="scene-list"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ EXPORT ============ -->
+<div class="overlay" id="export-overlay" hidden>
+  <div class="overlay-panel">
+    <div class="overlay-head">
+      <h2>Экспорт сцены</h2>
+      <div class="overlay-tools">
+        <select id="export-format">
+          <option value="colmap">COLMAP — images.txt / points3D.txt</option>
+          <option value="max">3ds Max — .xml</option>
+          <option value="collada">Collada — .dae</option>
+          <option value="blender">Blender — .py</option>
+          <option value="json">JSON — позы и наблюдения</option>
+        </select>
+        <button class="btn" id="btn-export-copy">Копировать</button>
+        <button class="btn primary" id="btn-export-save">Сохранить</button>
+        <button class="tool" id="btn-export-close">Закрыть</button>
+      </div>
+    </div>
+    <pre id="export-text" class="code"></pre>
+    <div class="overlay-foot" id="export-note"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="demo.js"></script>
+<script src="scene3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
