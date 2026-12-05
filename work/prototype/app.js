@@ -572,6 +572,7 @@
     if (!cv) return;
     const dpr = window.devicePixelRatio || 1;
     const w = cv.clientWidth, h = cv.clientHeight;
+    if (w <= 0 || h <= 0) return;
     cv.width = Math.round(w * dpr);
     cv.height = Math.round(h * dpr);
     const ctx = cv.getContext('2d');
@@ -580,7 +581,7 @@
 
     const cov = coverage();
     const cx = w / 2, cy = h - 26;
-    const rMax = Math.min(w, h) - 40;
+    const rMax = Math.max(1, Math.min(w, h) - 40);
 
     ctx.strokeStyle = '#dfe4ec';
     ctx.lineWidth = 1;
