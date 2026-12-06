@@ -261,7 +261,7 @@
   function loadDemo() {
     if (S.photos.length && !confirm('Демо-объект заменит текущие снимки и точки. Продолжить?')) return;
     resetProject();
-    const n = 12, w = 1000, h = 750;
+    const n = 12, w = 1280, h = 1024;
     const photos = buildDemo(n, w, h, p => progress(p * 0.8));
     photos.forEach(rec => {
       const img = new Image();
@@ -283,20 +283,56 @@
   }
 
   function seedDemoPoints() {
-    const good = S.photos.filter(p => !p.bad && p.img);
+    const good = S.photos.filter(p => !p.bad && p.pose);
     if (good.length < 3) return;
-    const pp = good.length >= 8 ? 7 : (good.length >= 5 ? 4 : 2);
-    const layout = buildSeedPoints(good, pp, 20260105);
-    layout.forEach(item => {
-      const ph = getPhoto(item.photoId);
-      if (!ph) return;
-      item.coords.forEach(c => {
-        const pt = createPoint();
-        pt.observations.push({ id: uid('ob'), photoId: ph.id, x: Math.round(c[0] * ph.width), y: Math.round(c[1] * ph.height) });
+
+    /* Опорные точки = точки кубоида (вершины + середины рёбер + центры граней).
+       Одна точка имеет наблюдения на нескольких снимках — это даёт SfM общие
+       соответствия между кадрами. */
+    const V = [
+      [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+      [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]
+    ];
+    const edges = [[0,1],[1,2],[2,3],[3,0],[4,5],[5,6],[6,7],[7,4],[0,4],[1,5],[2,6],[3,7]];
+    const faces = [[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]];
+    const obj = V.map(v => v.slice());
+    edges.forEach(([a, b]) => obj.push([
+      (V[a][0] + V[b][0]) / 2, (V[a][1] + V[b][1]) / 2, (V[a][2] + V[b][2]) / 2
+    ]));
+    faces.forEach(f => {
+      const c = [0, 0, 0];
+      f.forEach(i => { c[0] += V[i][0]; c[1] += V[i][1]; c[2] += V[i][2]; });
+      obj.push([c[0] / 4, c[1] / 4, c[2] / 4]);
+    });
+
+    const byObj = new Map();
+    good.forEach(ph => {
+      const pose = ph.pose;
+      const scale = Math.min(ph.width, ph.height) * 0.29;
+      const cx = ph.width / 2;
+      const cy = ph.height / 2 + ph.height * 0.03;
+      obj.forEach((v, oi) => {
+        const rel = [v[0] - pose.pos[0], v[1] - pose.pos[1], v[2] - pose.pos[2]];
+        const x = rel[0] * pose.right[0] + rel[1] * pose.right[1] + rel[2] * pose.right[2];
+        const y = rel[0] * pose.up[0] + rel[1] * pose.up[1] + rel[2] * pose.up[2];
+        const z = rel[0] * pose.fwd[0] + rel[1] * pose.fwd[1] + rel[2] * pose.fwd[2];
+        if (z <= 0.05) return;
+        const px = cx + (x * pose.focal / z) * scale;
+        const py = cy - (y * pose.focal / z) * scale;
+        if (px < 0 || py < 0 || px >= ph.width || py >= ph.height) return;
+        if (!byObj.has(oi)) byObj.set(oi, []);
+        byObj.get(oi).push({ photoId: ph.id, x: Math.round(px), y: Math.round(py) });
       });
     });
+
+    byObj.forEach(list => {
+      if (list.length < 2) return;
+      const pt = createPoint();
+      list.forEach(o => pt.observations.push({ id: uid('ob'), photoId: o.photoId, x: o.x, y: o.y }));
+    });
+
     selectPoint(firstPointId());
-    pushLog('Загружен демо-объект: ' + good.length + ' пригодных снимков, точек — ' + S.points.size);
+    pushLog('Загружен демо-объект: ' + good.length + ' снимков, опорных точек — ' + S.points.size);
   }
 
   function resetProject() {
@@ -519,7 +555,105 @@
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   }
 
-  function runCompile() {
+  /* ---------------- реальная компиляция через cvcore ---------------- */
+
+  function callCvCore(payload) {
+    return new Promise(resolve => {
+      try {
+        if (typeof require !== 'function') { resolve(null); return; }
+        const { ipcRenderer } = require('electron');
+        ipcRenderer.invoke('cvcore:call', payload).then(resolve).catch(() => resolve(null));
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  function buildCompileRequest() {
+    const photos = usablePhotos();
+    const photoReq = photos.map(p => {
+      const r = { photo_id: p.id, width: p.width, height: p.height };
+      if (p.pose && p.pose.focal) {
+        const scale = Math.min(p.width, p.height) * 0.29;
+        r.focal_px = p.pose.focal * scale;
+        r.cx = p.width / 2;
+        r.cy = p.height / 2 + p.height * 0.03;
+      }
+      return r;
+    });
+    const pointReq = [];
+    S.points.forEach(pt => {
+      const obs = pt.observations.filter(o => { const ph = getPhoto(o.photoId); return ph && !ph.bad; });
+      if (obs.length >= 2) pointReq.push({
+        point_id: pt.id,
+        observations: obs.map(o => ({ photo_id: o.photoId, x: o.x, y: o.y }))
+      });
+    });
+    return {
+      cmd: 'compile',
+      config: { ransac_threshold_px: 3.0, min_inliers: 6 },
+      photos: photoReq,
+      points: pointReq
+    };
+  }
+
+  function reasonText(code) {
+    switch (code) {
+      case 'initialization_failed': return 'Не удалось инициализировать раскладку (мало общих точек)';
+      case 'not_enough_observations': return 'Недостаточно наблюдений на снимке';
+      case 'insufficient_shared_points': return 'Мало общих точек с решёнными снимками';
+      case 'pnp_failed': return 'Точки противоречивы или вырождены';
+      default: return 'Снимок не решён';
+    }
+  }
+
+  function applyCompileResult(res, photos) {
+    S.cameras = new Map();
+    const poseById = {};
+    (res.poses || []).forEach(p => { poseById[p.photo_id] = p; });
+    const unsById = {};
+    (res.unsolved || []).forEach(u => { unsById[u.photo_id] = u; });
+
+    photos.forEach(p => {
+      const pr = poseById[p.id];
+      const cam = {
+        photoId: p.id, solved: !!pr, err: pr ? pr.reproj_error_px : 0,
+        reason: '', fix: '', mock: false,
+        pos: [0, 0, 0], fwd: [0, 0, -1], right: [1, 0, 0], up: [0, 1, 0], sees: []
+      };
+      if (pr) {
+        const fwd = norm3(pr.forward || [0, 0, 1]);
+        cam.pos = pr.position || [0, 0, 0];
+        cam.fwd = fwd;
+        cam.right = norm3(cross3(fwd, [0, 1, 0]));
+        cam.up = cross3(cam.right, fwd);
+        if (cam.err > 2) {
+          cam.reason = 'Ошибка репроекции выше порога';
+          cam.fix = 'Добавьте точки на этот снимок или перефотографируйте его';
+        }
+      } else {
+        const u = unsById[p.id] || {};
+        cam.reason = reasonText(u.reason);
+        cam.fix = u.suggest || 'Добавьте точки, общие с решёнными снимками';
+      }
+      obsOf(p.id).forEach(x => { if (cam.sees.indexOf(x.pt.id) < 0) cam.sees.push(x.pt.id); });
+      S.cameras.set(p.id, cam);
+    });
+
+    S.points.forEach(pt => { pt.anchor3d = null; pt.anchorMode = null; });
+    (res.points3d || []).forEach(pd => {
+      const pt = S.points.get(pd.point_id);
+      if (pt) { pt.anchor3d = [pd.x, pd.y, pd.z]; pt.anchorMode = 'real'; }
+    });
+  }
+
+  async function computeCompileReal() {
+    const photos = usablePhotos();
+    const res = await callCvCore(buildCompileRequest());
+    if (!res || res.status !== 'ok') return null;
+    applyCompileResult(res, photos);
+    return res;
+  }
+
+  async function runCompile() {
     if (!usablePhotos().length) {
       toast('Сначала загрузите снимки');
       return;
@@ -530,15 +664,40 @@
     }
     S.rev++;
     progress(0.15);
+
+    const real = await computeCompileReal();
+    if (real) {
+      const st = real.stats || {};
+      const solved = st.solved || 0;
+      const total = st.total || usablePhotos().length;
+      progress(0.85);
+      pushLog('Компиляция (CV-ядро), ревизия ' + S.rev + ': решено ' + solved + ' из ' + total +
+        ' ракурсов, точек 3D — ' + (st.points3d || 0), S.rev);
+      renderAll();
+      setTimeout(() => {
+        progress(1);
+        const pend = total - solved;
+        if (pend > 0) {
+          toast('Решено ' + solved + ' из ' + total + '. Осталось ' + pend + ' — вкладка «Диагностика»', 4200);
+        } else {
+          toast('Решены все ' + solved + ' ракурсов', 3200);
+        }
+        save();
+      }, 160);
+      return;
+    }
+
+    // резерв: демо-режим без C++-ядра (например, при запуске в браузере)
+    toast('CV-ядро недоступно — демо-режим (имитация)', 3200);
     setTimeout(() => {
       const res = computeCompile();
       progress(0.7);
-      pushLog('Компиляция, ревизия ' + S.rev + ': решено ' + res.solved + ' из ' + res.total + ' ракурсов', S.rev);
+      pushLog('Компиляция (демо), ревизия ' + S.rev + ': решено ' + res.solved + ' из ' + res.total + ' ракурсов', S.rev);
       renderAll();
       setTimeout(() => {
         progress(1);
         if (res.pending > 0) {
-          toast('Решено ' + res.solved + ' из ' + res.total + '. Осталось ' + res.pending + ' — смотрите вкладку «Диагностика»', 4200);
+          toast('Решено ' + res.solved + ' из ' + res.total + '. Осталось ' + res.pending + ' — «Диагностика»', 4200);
         } else {
           toast('Решены все ' + res.solved + ' ракурсов', 3200);
         }
