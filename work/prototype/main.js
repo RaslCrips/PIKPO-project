@@ -1,5 +1,22 @@
-const { app, BrowserWindow } = require('electron')
+const { app, BrowserWindow, ipcMain } = require('electron')
 const path = require('path')
+
+let cvClient = null
+function getCvClient () {
+  if (!cvClient) {
+    const { CvCoreClient } = require('./cvcore-client')
+    cvClient = new CvCoreClient()
+  }
+  return cvClient
+}
+
+ipcMain.handle('cvcore:call', async (event, payload) => {
+  try {
+    return await getCvClient().request(payload)
+  } catch (e) {
+    return { status: 'error', code: 'CVCORE_UNAVAILABLE', message: e.message }
+  }
+})
 
 function createWindow () {
   const win = new BrowserWindow({
@@ -29,6 +46,7 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
+  if (cvClient) { cvClient.close(); cvClient = null }
   if (process.platform !== 'darwin') {
     app.quit()
   }

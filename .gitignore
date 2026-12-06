@@ -2,3 +2,7 @@ node_modules/
 *.log
 .DS_Store
 Thumbs.db
+
+# C++ build artifacts and binaries
+work/prototype/cvcore/build/
+work/prototype/cvcore/bin/

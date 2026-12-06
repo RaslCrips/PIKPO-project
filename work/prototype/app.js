@@ -10,6 +10,20 @@
   'use strict';
 
   const STORAGE = 'prototip.opornye.tochki.v1';
+
+  /* Хранилище черновика: в Electron (доступен Node) — JSON-файл проекта,
+     в браузере — localStorage. Изображения не сериализуются (только ссылки). */
+  let nodeDraft = null;
+  try {
+    if (typeof require === 'function') {
+      const fs = require('fs');
+      const path = require('path');
+      const os = require('os');
+      const dir = path.join(process.env.APPDATA || os.homedir(), 'opornye-tochki');
+      fs.mkdirSync(dir, { recursive: true });
+      nodeDraft = { fs: fs, file: path.join(dir, 'project.json') };
+    }
+  } catch (e) { nodeDraft = null; }
   const THRESHOLD = 6;
   const PALETTE = [
     '#1f6feb', '#d1453b', '#1c8a5a', '#a8551f', '#7c3aed',
@@ -296,6 +310,7 @@
     S.rev = 0;
     S.log = [];
     try { localStorage.removeItem(STORAGE); } catch (e) {}
+    try { if (nodeDraft && nodeDraft.fs.existsSync(nodeDraft.file)) nodeDraft.fs.unlinkSync(nodeDraft.file); } catch (e) {}
   }
 
   function afterPhotosAdded() {
@@ -1469,7 +1484,9 @@
           photoId: k, solved: c.solved, err: c.err, reason: c.reason, fix: c.fix, mock: c.mock
         }))
       };
-      localStorage.setItem(STORAGE, JSON.stringify(data));
+      const raw = JSON.stringify(data);
+      if (nodeDraft) nodeDraft.fs.writeFileSync(nodeDraft.file, raw, 'utf-8');
+      else localStorage.setItem(STORAGE, raw);
     } catch (e) {
       toast('Не удалось сохранить черновик: ' + e.message);
     }
@@ -1477,7 +1494,13 @@
 
   function restore() {
     let raw = null;
-    try { raw = localStorage.getItem(STORAGE); } catch (e) { return false; }
+    try {
+      if (nodeDraft && nodeDraft.fs.existsSync(nodeDraft.file)) {
+        raw = nodeDraft.fs.readFileSync(nodeDraft.file, 'utf-8');
+      } else {
+        raw = localStorage.getItem(STORAGE);
+      }
+    } catch (e) { return false; }
     if (!raw) return false;
     let data;
     try { data = JSON.parse(raw); } catch (e) { return false; }
@@ -1637,7 +1660,7 @@
     renderAll();
     setMode(S.mode);
     setTab(S.tab);
-    pushLog('Восстановлен черновик из localStorage: снимков ' + S.photos.length + ', точек ' + S.points.size +
+    pushLog('Восстановлен черновик проекта: снимков ' + S.photos.length + ', точек ' + S.points.size +
       '. Изображения не сохраняются — перетащите папку, чтобы вернуть файлы.');
     toast('Восстановлен черновик. Перетащите папку с фотографиями, чтобы вернуть изображения.', 5200);
   } else {
