@@ -86,12 +86,28 @@ function project(cam, X, K, w, h) {
     config: { ransac_threshold_px: 3.0, min_inliers: 6 },
     photos, points
   });
-  client.close();
 
   if (!res || res.status !== 'ok') {
+    client.close();
     console.error('FAIL: compile status', res && res.status, res && res.message);
     process.exit(1);
   }
+
+  // warm-start: повторная компиляция с предыдущими позами как начальным приближением
+  const prev = res.poses.map(p => ({
+    photo_id: p.photo_id, rotation: p.rotation, translation: p.translation
+  }));
+  const res2 = await client.compile({
+    config: { ransac_threshold_px: 3.0, min_inliers: 6 },
+    photos, points, previous_poses: prev
+  });
+  client.close();
+
+  const warmSolved = (res2 && res2.status === 'ok') ? res2.stats.solved : -1;
+  const warmErrs = (res2 && res2.poses) ? res2.poses.map(p => p.reproj_error_px) : [];
+  const warmMaxErr = warmErrs.length ? Math.max(...warmErrs) : Infinity;
+  console.log('warm-start: solved=' + warmSolved + ' max reproj=' + warmMaxErr.toFixed(3));
+
 
   const errs = res.poses.map(p => p.reproj_error_px);
   const maxErr = errs.length ? Math.max(...errs) : Infinity;
@@ -105,7 +121,9 @@ function project(cam, X, K, w, h) {
     ['solved >= 6', res.stats.solved >= 6],
     ['points3d >= 12', res.stats.points3d >= 12],
     ['max reproj < 2px', maxErr < 2.0],
-    ['mean reproj < 1px', meanErr < 1.0]
+    ['mean reproj < 1px', meanErr < 1.0],
+    ['warm-start solved >= 6', warmSolved >= 6],
+    ['warm-start max reproj < 2px', warmMaxErr < 2.0]
   ];
   let okAll = true;
   for (const [name, cond] of checks) {

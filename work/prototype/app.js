@@ -589,12 +589,20 @@
         observations: obs.map(o => ({ photo_id: o.photoId, x: o.x, y: o.y }))
       });
     });
-    return {
+    const previous = [];
+    S.cameras.forEach(cam => {
+      if (cam.solved && cam.q && cam.t) {
+        previous.push({ photo_id: cam.photoId, rotation: cam.q, translation: cam.t });
+      }
+    });
+    const request = {
       cmd: 'compile',
       config: { ransac_threshold_px: 3.0, min_inliers: 6 },
       photos: photoReq,
       points: pointReq
     };
+    if (previous.length) request.previous_poses = previous;
+    return request;
   }
 
   function reasonText(code) {
@@ -627,6 +635,8 @@
         cam.fwd = fwd;
         cam.right = norm3(cross3(fwd, [0, 1, 0]));
         cam.up = cross3(cam.right, fwd);
+        cam.q = pr.rotation;
+        cam.t = pr.translation;
         if (cam.err > 2) {
           cam.reason = 'Ошибка репроекции выше порога';
           cam.fix = 'Добавьте точки на этот снимок или перефотографируйте его';
@@ -1348,7 +1358,12 @@
 
   function afterEdit(msg) {
     if (msg) pushLog(msg);
+    const hadResult = S.rev > 0;
     S.cameras.clear();
+    if (hadResult) {
+      pushLog('Изменены опорные точки — прежняя раскладка сброшена, требуется пересчёт');
+      toast('Опорные точки изменены — нужен пересчёт раскладки', 3200);
+    }
     renderAll();
     save();
   }

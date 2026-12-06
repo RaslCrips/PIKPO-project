@@ -88,6 +88,24 @@ static json quatFromMat(const cv::Mat& R) {
     return json::array({x, y, z, w});
 }
 
+// Восстановить R,t из квантериона и переноса (для warm-start).
+static bool poseFromJson(const json& pp, cv::Mat& R, cv::Mat& t) {
+    if (!pp.contains("rotation") || !pp.contains("translation")) return false;
+    const json& q = pp["rotation"];
+    const json& tr = pp["translation"];
+    if (!q.is_array() || q.size() != 4 || !tr.is_array() || tr.size() != 3) return false;
+    double x = q[0].get<double>(), y = q[1].get<double>(), z = q[2].get<double>(), w = q[3].get<double>();
+    double n = std::sqrt(x*x + y*y + z*z + w*w);
+    if (n < 1e-9) return false;
+    x /= n; y /= n; z /= n; w /= n;
+    R = (cv::Mat_<double>(3, 3) <<
+        1 - 2*(y*y + z*z), 2*(x*y - z*w),     2*(x*z + y*w),
+        2*(x*y + z*w),     1 - 2*(x*x + z*z), 2*(y*z - x*w),
+        2*(x*z - y*w),     2*(y*z + x*w),     1 - 2*(x*x + y*y));
+    t = (cv::Mat_<double>(3, 1) << tr[0].get<double>(), tr[1].get<double>(), tr[2].get<double>());
+    return true;
+}
+
 static cv::Mat projMatrix(const cv::Mat& K, const cv::Mat& R, const cv::Mat& t) {
     cv::Mat Rt(3, 4, CV_64F);
     R.copyTo(Rt(cv::Rect(0, 0, 3, 3)));
@@ -244,7 +262,20 @@ static json handleCompile(const json& req) {
     std::map<std::string, cv::Point3d> points3D;
     bool initialized = false;
 
-    if (n >= 2) {
+    // warm-start: если переданы предыдущие позы — используем как начальное приближение
+    if (req.contains("previous_poses") && req["previous_poses"].is_array()) {
+        for (const auto& pp : req["previous_poses"]) {
+            auto it = id2idx.find(pp.value("photo_id", std::string("")));
+            if (it == id2idx.end()) continue;
+            cv::Mat R, t;
+            if (poseFromJson(pp, R, t)) {
+                pose[it->second] = Pose{R, t};
+                initialized = true;
+            }
+        }
+    }
+
+    if (!initialized && n >= 2) {
         cv::Mat I = cv::Mat::eye(3, 3, CV_64F);
         cv::Mat zero = cv::Mat::zeros(3, 1, CV_64F);
         for (const auto& c : cands) {
