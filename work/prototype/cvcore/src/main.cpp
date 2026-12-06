@@ -1,11 +1,11 @@
-// cvcore — CV-ядро приложения «Опорные точки».
-// Line-delimited JSON по stdin/stdout.
+﻿// cvcore вЂ” CV-СЏРґСЂРѕ РїСЂРёР»РѕР¶РµРЅРёСЏ В«РћРїРѕСЂРЅС‹Рµ С‚РѕС‡РєРёВ».
+// Line-delimited JSON РїРѕ stdin/stdout.
 //
-// Команды:
-//   ping       — проверить связь
-//   calibrate  — внутренние параметры камеры
-//   compile    — инкрементальный SfM: essential-пара -> триангуляция ->
-//                solvePnPRansac -> ошибка репроекции. Реальная геометрия (Фаза 2).
+// РљРѕРјР°РЅРґС‹:
+//   ping       вЂ” РїСЂРѕРІРµСЂРёС‚СЊ СЃРІСЏР·СЊ
+//   calibrate  вЂ” РІРЅСѓС‚СЂРµРЅРЅРёРµ РїР°СЂР°РјРµС‚СЂС‹ РєР°РјРµСЂС‹
+//   compile    вЂ” РёРЅРєСЂРµРјРµРЅС‚Р°Р»СЊРЅС‹Р№ SfM: essential-РїР°СЂР° -> С‚СЂРёР°РЅРіСѓР»СЏС†РёСЏ ->
+//                solvePnPRansac -> РѕС€РёР±РєР° СЂРµРїСЂРѕРµРєС†РёРё. Р РµР°Р»СЊРЅР°СЏ РіРµРѕРјРµС‚СЂРёСЏ (Р¤Р°Р·Р° 2).
 
 #include <opencv2/opencv.hpp>
 #include <nlohmann/json.hpp>
@@ -25,7 +25,7 @@ using nlohmann::json;
 static const char* CORE_VERSION = "0.2.0";
 
 // ---------------------------------------------------------------------------
-//  служебное
+//  СЃР»СѓР¶РµР±РЅРѕРµ
 // ---------------------------------------------------------------------------
 static json ok() {
     json r;
@@ -88,7 +88,7 @@ static json quatFromMat(const cv::Mat& R) {
     return json::array({x, y, z, w});
 }
 
-// Восстановить R,t из квантериона и переноса (для warm-start).
+// Р’РѕСЃСЃС‚Р°РЅРѕРІРёС‚СЊ R,t РёР· РєРІР°РЅС‚РµСЂРёРѕРЅР° Рё РїРµСЂРµРЅРѕСЃР° (РґР»СЏ warm-start).
 static bool poseFromJson(const json& pp, cv::Mat& R, cv::Mat& t) {
     if (!pp.contains("rotation") || !pp.contains("translation")) return false;
     const json& q = pp["rotation"];
@@ -113,7 +113,7 @@ static cv::Mat projMatrix(const cv::Mat& K, const cv::Mat& R, const cv::Mat& t) 
     return K * Rt;
 }
 
-// Триангуляция одной точки по двум камерам + проверка положительной глубины.
+// РўСЂРёР°РЅРіСѓР»СЏС†РёСЏ РѕРґРЅРѕР№ С‚РѕС‡РєРё РїРѕ РґРІСѓРј РєР°РјРµСЂР°Рј + РїСЂРѕРІРµСЂРєР° РїРѕР»РѕР¶РёС‚РµР»СЊРЅРѕР№ РіР»СѓР±РёРЅС‹.
 static bool triangulateTwo(const cv::Mat& P1, const cv::Mat& P2,
                            const cv::Mat& R1, const cv::Mat& t1,
                            const cv::Mat& R2, const cv::Mat& t2,
@@ -141,7 +141,7 @@ static bool triangulateTwo(const cv::Mat& P1, const cv::Mat& P2,
 }
 
 // ---------------------------------------------------------------------------
-//  данные сцены
+//  РґР°РЅРЅС‹Рµ СЃС†РµРЅС‹
 // ---------------------------------------------------------------------------
 struct Photo {
     std::string id;
@@ -186,7 +186,7 @@ static json handleCalibrate(const json& req) {
 }
 
 // ---------------------------------------------------------------------------
-//  compile — инкрементальный SfM
+//  compile вЂ” РёРЅРєСЂРµРјРµРЅС‚Р°Р»СЊРЅС‹Р№ SfM
 // ---------------------------------------------------------------------------
 static json handleCompile(const json& req) {
     auto t0 = std::chrono::steady_clock::now();
@@ -202,7 +202,7 @@ static json handleCompile(const json& req) {
     }
     if (minInl < 4) minInl = 4;
 
-    // --- фото ---
+    // --- С„РѕС‚Рѕ ---
     std::vector<Photo> photos;
     std::map<std::string, int> id2idx;
     for (const auto& jp : jphotos) {
@@ -216,7 +216,7 @@ static json handleCompile(const json& req) {
     }
     const int n = static_cast<int>(photos.size());
 
-    // --- наблюдения по точкам ---
+    // --- РЅР°Р±Р»СЋРґРµРЅРёСЏ РїРѕ С‚РѕС‡РєР°Рј ---
     std::map<std::string, std::vector<Obs>> obs;
     for (const auto& jpt : jpoints) {
         std::string pid = jpt.value("point_id", std::string(""));
@@ -226,7 +226,7 @@ static json handleCompile(const json& req) {
         for (const auto& o : jpt["observations"]) {
             auto it = id2idx.find(o.value("photo_id", std::string("")));
             if (it == id2idx.end()) continue;
-            if (used.count(it->second)) continue;   // одна точка — один раз на фото
+            if (used.count(it->second)) continue;   // РѕРґРЅР° С‚РѕС‡РєР° вЂ” РѕРґРёРЅ СЂР°Р· РЅР° С„РѕС‚Рѕ
             used.insert(it->second);
             Obs ob;
             ob.photoIdx = it->second;
@@ -240,7 +240,7 @@ static json handleCompile(const json& req) {
     for (const auto& kv : obs)
         for (const auto& o : kv.second) obsCount[o.photoIdx]++;
 
-    // --- поиск начальной пары ---
+    // --- РїРѕРёСЃРє РЅР°С‡Р°Р»СЊРЅРѕР№ РїР°СЂС‹ ---
     std::map<std::pair<int, int>, int> shared;
     for (const auto& kv : obs) {
         const auto& L = kv.second;
@@ -262,7 +262,7 @@ static json handleCompile(const json& req) {
     std::map<std::string, cv::Point3d> points3D;
     bool initialized = false;
 
-    // warm-start: если переданы предыдущие позы — используем как начальное приближение
+    // warm-start: РµСЃР»Рё РїРµСЂРµРґР°РЅС‹ РїСЂРµРґС‹РґСѓС‰РёРµ РїРѕР·С‹ вЂ” РёСЃРїРѕР»СЊР·СѓРµРј РєР°Рє РЅР°С‡Р°Р»СЊРЅРѕРµ РїСЂРёР±Р»РёР¶РµРЅРёРµ
     if (req.contains("previous_poses") && req["previous_poses"].is_array()) {
         for (const auto& pp : req["previous_poses"]) {
             auto it = id2idx.find(pp.value("photo_id", std::string("")));
@@ -316,7 +316,7 @@ static json handleCompile(const json& req) {
         }
     }
 
-    // --- до-триангуляция всех точек, видимых в >=2 решённых камерах ---
+    // --- РґРѕ-С‚СЂРёР°РЅРіСѓР»СЏС†РёСЏ РІСЃРµС… С‚РѕС‡РµРє, РІРёРґРёРјС‹С… РІ >=2 СЂРµС€С‘РЅРЅС‹С… РєР°РјРµСЂР°С… ---
     auto triangulateNew = [&]() {
         for (const auto& kv : obs) {
             if (points3D.count(kv.first)) continue;
@@ -344,7 +344,7 @@ static json handleCompile(const json& req) {
 
     if (initialized) triangulateNew();
 
-    // --- инкрементальное решение поз через PnP ---
+    // --- РёРЅРєСЂРµРјРµРЅС‚Р°Р»СЊРЅРѕРµ СЂРµС€РµРЅРёРµ РїРѕР· С‡РµСЂРµР· PnP ---
     std::set<int> failed;
     if (initialized) {
         bool progress = true;
@@ -399,7 +399,7 @@ static json handleCompile(const json& req) {
 
     triangulateNew();
 
-    // --- ошибка репроекции и результат по камерам ---
+    // --- РѕС€РёР±РєР° СЂРµРїСЂРѕРµРєС†РёРё Рё СЂРµР·СѓР»СЊС‚Р°С‚ РїРѕ РєР°РјРµСЂР°Рј ---
     json posesArr = json::array();
     for (const auto& kv : pose) {
         int idx = kv.first;
@@ -436,7 +436,7 @@ static json handleCompile(const json& req) {
             err /= static_cast<double>(proj.size());
         }
 
-        // положение центра камеры и направление взгляда в мировых координатах
+        // РїРѕР»РѕР¶РµРЅРёРµ С†РµРЅС‚СЂР° РєР°РјРµСЂС‹ Рё РЅР°РїСЂР°РІР»РµРЅРёРµ РІР·РіР»СЏРґР° РІ РјРёСЂРѕРІС‹С… РєРѕРѕСЂРґРёРЅР°С‚Р°С…
         cv::Mat Rt = R.t();
         cv::Mat tmp = Rt * t;
         cv::Mat e3 = (cv::Mat_<double>(3, 1) << 0, 0, 1);
@@ -454,7 +454,7 @@ static json handleCompile(const json& req) {
         posesArr.push_back(pj);
     }
 
-    // --- точки ---
+    // --- С‚РѕС‡РєРё ---
     json ptsArr = json::array();
     for (const auto& kv : points3D) {
         json pj;
@@ -465,7 +465,7 @@ static json handleCompile(const json& req) {
         ptsArr.push_back(pj);
     }
 
-    // --- нерешённые фото + причина ---
+    // --- РЅРµСЂРµС€С‘РЅРЅС‹Рµ С„РѕС‚Рѕ + РїСЂРёС‡РёРЅР° ---
     json unsolved = json::array();
     for (int p = 0; p < n; ++p) {
         if (pose.count(p)) continue;
@@ -478,16 +478,16 @@ static json handleCompile(const json& req) {
         std::string reason, suggest;
         if (!initialized) {
             reason = "initialization_failed";
-            suggest = "Нужно >=6 точек, общих для пары снимков с заметным параллаксом";
+            suggest = "РќСѓР¶РЅРѕ >=6 С‚РѕС‡РµРє, РѕР±С‰РёС… РґР»СЏ РїР°СЂС‹ СЃРЅРёРјРєРѕРІ СЃ Р·Р°РјРµС‚РЅС‹Рј РїР°СЂР°Р»Р»Р°РєСЃРѕРј";
         } else if (obsCount[p] < 6) {
             reason = "not_enough_observations";
-            suggest = "Отметьте на снимке хотя бы 6 точек";
+            suggest = "РћС‚РјРµС‚СЊС‚Рµ РЅР° СЃРЅРёРјРєРµ С…РѕС‚СЏ Р±С‹ 6 С‚РѕС‡РµРє";
         } else if (e3d < 6) {
             reason = "insufficient_shared_points";
-            suggest = "Добавьте точки, уже размеченные на решённых снимках";
+            suggest = "Р”РѕР±Р°РІСЊС‚Рµ С‚РѕС‡РєРё, СѓР¶Рµ СЂР°Р·РјРµС‡РµРЅРЅС‹Рµ РЅР° СЂРµС€С‘РЅРЅС‹С… СЃРЅРёРјРєР°С…";
         } else {
             reason = "pnp_failed";
-            suggest = "Точки противоречивы или вырождены — проверьте разметку";
+            suggest = "РўРѕС‡РєРё РїСЂРѕС‚РёРІРѕСЂРµС‡РёРІС‹ РёР»Рё РІС‹СЂРѕР¶РґРµРЅС‹ вЂ” РїСЂРѕРІРµСЂСЊС‚Рµ СЂР°Р·РјРµС‚РєСѓ";
         }
         json u;
         u["photo_id"] = photos[p].id;
@@ -525,6 +525,7 @@ static json dispatch(const json& req) {
     return error("UNKNOWN_COMMAND", "unknown cmd: " + cmd);
 }
 
+#ifndef CVCORE_NO_MAIN
 int main() {
     std::ios::sync_with_stdio(false);
     std::cerr << "[cvcore] started " << CORE_VERSION << ", OpenCV " << CV_VERSION << "\n";
@@ -551,3 +552,4 @@ int main() {
     std::cerr << "[cvcore] stdin closed, exiting\n";
     return 0;
 }
+#endif

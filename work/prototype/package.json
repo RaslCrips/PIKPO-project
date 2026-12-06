@@ -4,8 +4,10 @@
   "description": "",
   "main": "main.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node --test tests/exporters.test.js",
+    "test:core": "node cvcore/selftest.js && node cvcore/tests/integration_sfm.js",
+    "build:core": "powershell -ExecutionPolicy Bypass -File cvcore/build.ps1"
   },
   "keywords": [],
   "author": "",

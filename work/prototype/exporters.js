@@ -150,3 +150,10 @@ function createExporter(fmt) {
     default: throw new Error('Неизвестный формат экспорта: ' + fmt);
   }
 }
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    createExporter, quatFromBasis,
+    ColmapExporter, MaxExporter, ColladaExporter, BlenderExporter, JsonExporter
+  };
+}

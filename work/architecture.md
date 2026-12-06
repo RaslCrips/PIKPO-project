@@ -440,3 +440,57 @@ CV-ядро на C++ подключается в ЛР3 согласно ADR-002.
 
 **Отклонения прототипа от целевой архитектуры** осознанны и закрываются в ЛР3:
 имитация CV-ядра → реальное C++/OpenCV; `localStorage` → JSON-файл проекта.
+
+---
+
+## 10. Диаграмма последовательности — «Компиляция раскладки» (ЛР3)
+
+```mermaid
+sequenceDiagram
+    actor U as Пользователь
+    participant UI as UI (Electron Renderer)
+    participant CS as CompilationService (JS)
+    participant AD as CvCoreAdapter
+    participant CORE as cvcore (C++/OpenCV)
+    participant HIST as CommandHistory
+
+    U->>UI: нажать «Компиляция»
+    UI->>CS: runCompile()
+    CS->>CS: captureState() — снимок «до»
+    CS->>AD: compile(request)
+    AD->>CORE: stdin — JSON {cmd:compile, photos, points, previous_poses}
+    CORE->>CORE: калибровка → essential-пара → триангуляция → PnP+RANSAC
+    CORE-->>AD: stdout — JSON {poses, points3d, unsolved, stats}
+    AD-->>CS: результат (Promise)
+    CS->>CS: applyCompileResult() — позы, 3D-точки, диагностика
+    CS->>UI: renderAll()
+    CS->>HIST: record(CompileCommand(prev, next))
+    CS-->>U: статус «решено N из M»
+    U->>UI: нажать «Откат»
+    UI->>HIST: undo()
+    HIST->>HIST: applyState(prev)
+    HIST-->>UI: renderAll() — состояние до компиляции
+```
+
+---
+
+## 11. Паттерны GoF и тесты (ЛР3)
+
+| Паттерн | Где в коде | Что даёт |
+|---------|-----------|----------|
+| Adapter | `cvcore-client.js` (`CvCoreClient`) | Изолирует JSON-протокол sidecar-процесса от приложения |
+| Strategy | `exporters.js` (`ColmapExport`, `MaxExport`, …) + `createExporter` | Форматы экспорта взаимозаменяемы, без `if/else` в вызывающем коде |
+| Command | `app.js` (`CompileCommand`, `CommandHistory`) | Ревизии/откат компиляции (FR-06) единообразно |
+| Factory | `createExporter(fmt)` | Централизованное создание стратегий |
+
+**Тесты (индивидуальный объём: ≥8 модульных + ≥2 интеграционных):**
+
+| Тип | Файл | Кол-во | Что проверяет |
+|-----|------|--------|----------------|
+| Модульные (C++) | `cvcore/tests/core_tests.cpp` | 8 | калибровка (focal_px / focal_mm / эвристика), триангуляция известной точки, отбраковка за камерой, quat↔R, матрица проекции, валидация позы |
+| Модульные (JS) | `prototype/tests/exporters.test.js` | 5 | фабрика стратегий, ошибка на неизвестном формате, вывод COLMAP/JSON, единичный кватернион |
+| Интеграционные | `cvcore/selftest.js` | 1 | контракт JS↔cvcore (ping/calibrate/compile/ошибки) |
+| Интеграционные | `cvcore/tests/integration_sfm.js` | 1 | полный SfM на синтетике + warm-start |
+
+Запуск: `npm run test` (JS), `npm run test:core` (интеграционные), `cvcore\bin\cvcore_tests.exe` (C++).
+

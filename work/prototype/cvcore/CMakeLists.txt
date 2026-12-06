@@ -22,6 +22,13 @@ target_include_directories(cvcore PRIVATE
   ${CMAKE_SOURCE_DIR}/third_party)
 target_link_libraries(cvcore PRIVATE ${OpenCV_LIBS})
 
+# --- модульные тесты ядра ---
+add_executable(cvcore_tests tests/core_tests.cpp)
+target_include_directories(cvcore_tests PRIVATE
+  ${OpenCV_INCLUDE_DIRS}
+  ${CMAKE_SOURCE_DIR}/third_party)
+target_link_libraries(cvcore_tests PRIVATE ${OpenCV_LIBS})
+
 # --- copy OpenCV runtime DLL(s) next to cvcore.exe ---
 set(OCV_BIN "${OpenCV_DIR}/x64/vc16/bin")
 file(GLOB OCV_DLLS "${OCV_BIN}/opencv_world*.dll")
